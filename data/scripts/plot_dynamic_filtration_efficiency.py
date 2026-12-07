@@ -30,6 +30,12 @@ TICK_LABELS = {
     "E_upper": "Maximum FE",
 }
 
+# Alternate y-tick wording for the dashed curve's pre-threshold level.
+TICK_LABELS_V2 = {
+    **TICK_LABELS,
+    "E0_activation": "Baseline FE\n(Pre-activation FE)",
+}
+
 # (class, line style, legend label, pre-threshold FE override or None)
 CURVES = [
     (HalophyteStemStorageMultiComp, "k-", "Continuous increase in efficiency", None),
@@ -74,9 +80,8 @@ def set_plot_style() -> None:
     })
 
 
-def main() -> None:
+def plot_fe(tick_labels: dict[str, str], stem: str) -> Path:
     """Plot FE versus salt concentration for both dynamic FE formulations."""
-    set_plot_style()
     c_arr = np.linspace(*C_RANGE, 500)
     c_thresh = E0 * C_MAX
 
@@ -95,10 +100,10 @@ def main() -> None:
 
     ax.set_xlim(*C_RANGE)
     ax.set_ylim(0, 1.05)
-    ax.set_xticks([c_thresh, C_MAX], labels=[TICK_LABELS["c_thresh"], TICK_LABELS["c_max"]])
+    ax.set_xticks([c_thresh, C_MAX], labels=[tick_labels["c_thresh"], tick_labels["c_max"]])
     ax.set_yticks(
         [E0_ACTIVATION, E0, E_UPPER],
-        labels=[TICK_LABELS["E0_activation"], TICK_LABELS["E0"], TICK_LABELS["E_upper"]],
+        labels=[tick_labels["E0_activation"], tick_labels["E0"], tick_labels["E_upper"]],
     )
     ax.minorticks_off()
     ax.spines[["top", "right"]].set_visible(False)
@@ -109,9 +114,19 @@ def main() -> None:
 
     plt.tight_layout()
     SAVE_DIR.mkdir(exist_ok=True)
-    fig.savefig(SAVE_DIR / "dynamic_filtration_efficiency.png", dpi=300, bbox_inches="tight")
-    fig.savefig(SAVE_DIR / "dynamic_filtration_efficiency.pdf", bbox_inches="tight")
-    plt.show()
+    png_path = SAVE_DIR / f"{stem}.png"
+    fig.savefig(png_path, dpi=300, bbox_inches="tight")
+    fig.savefig(SAVE_DIR / f"{stem}.pdf", bbox_inches="tight")
+    plt.close(fig)
+    return png_path
+
+
+def main() -> None:
+    """Write the original and alternate-label FE schematics."""
+    set_plot_style()
+    plot_fe(TICK_LABELS, "dynamic_filtration_efficiency")
+    v2 = plot_fe(TICK_LABELS_V2, "dynamic_filtration_efficiency_v2")
+    print(f"Wrote {v2}")
 
 
 if __name__ == "__main__":
