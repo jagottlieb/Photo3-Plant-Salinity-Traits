@@ -37,6 +37,10 @@ SHALLOW_MV_COLS = {"left": "soil2_vwc", "right": "soil3_vwc"}
 
 # Probe-2 cubic: mV -> volumetric water content (m3/m3).
 SHALLOW_VWC_CAL = (2.138593e-9, -1.486886e-5, 3.461576e-2, -2.669084e1)
+# Mistaken Berger-style intercept (diagnostic comparison only).
+SHALLOW_VWC_CAL_INTERCEPT_ALT = -26.669084
+# Scale mistaken-intercept VWC by Berger_Soil porosity/θs (diagnostic only).
+SHALLOW_VWC_ALT_POROSITY_SCALE = 0.81
 
 # Tree 1 pot geometry (matches lab_experiment_simulation configs).
 TREE1_VOLUME_ML = {"left": 2600.0, "right": 3900.0}
@@ -91,9 +95,11 @@ def convert(df: pd.DataFrame) -> pd.DataFrame:
     return df.rename(columns=rename)
 
 
-def mv_to_vwc(mv: pd.Series) -> pd.Series:
+def mv_to_vwc(mv: pd.Series, intercept: float | None = None) -> pd.Series:
     """Convert TEROS raw voltage (mV) to VWC with the Probe-2 cubic calibration."""
     a, b, c, d = SHALLOW_VWC_CAL
+    if intercept is not None:
+        d = intercept
     return a * mv**3 + b * mv**2 + c * mv + d
 
 
@@ -230,6 +236,45 @@ def plot_shallow_calibration_compare(
     return fig
 
 
+def plot_shallow_constant_compare_window(
+    shallow: pd.DataFrame,
+    start: str,
+    end: str,
+    out_path: Path,
+    ylim: tuple[float, float] = (-0.05, 0.6),
+) -> plt.Figure:
+    """Tree-1 left/right shallow VWC: mistaken vs original Probe-2 intercept."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    win = shallow.loc[start:end].asfreq("h")
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4), sharex=True, sharey=True)
+    for ax, side in zip(axes, SIDES):
+        mv = win[f"tree1_{side}_shallow_mv"]
+        good = mv_to_vwc(mv)
+        alt = mv_to_vwc(mv, intercept=SHALLOW_VWC_CAL_INTERCEPT_ALT)
+        alt_scaled = alt * SHALLOW_VWC_ALT_POROSITY_SCALE
+        color = "C0" if side == "left" else "C1"
+        ax.plot(good.index, good, color=color, lw=1.2,
+                label=f"original d={SHALLOW_VWC_CAL[3]:g}")
+        ax.plot(alt.index, alt, color="0.55", lw=1.2,
+                label=f"alt d={SHALLOW_VWC_CAL_INTERCEPT_ALT:g}")
+        ax.plot(alt_scaled.index, alt_scaled, color=color, lw=1.2, ls="--",
+                label=f"alt×{SHALLOW_VWC_ALT_POROSITY_SCALE:g}")
+        ax.set_ylim(*ylim)
+        ax.set_title(f"{side.title()} shallow")
+        ax.set_ylabel("VWC (m$^3$/m$^3$)")
+        ax.legend(loc="best", fontsize="small", frameon=False)
+    for ax in axes:
+        ax.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
+    axes[-1].set_xlabel("Date (2026)")
+    fig.suptitle(
+        f"Tree 1 shallow VWC: alternate vs original intercept ({start} – {end})"
+    )
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    print(f"Saved {out_path}")
+    return fig
+
+
 def archive_processed(data_dir: Path = DATA_DIR, archive_dir: Path = ARCHIVE_DIR) -> list[Path]:
     """Move current processed VWC artifacts into archive/ before regenerating."""
     archive_dir.mkdir(parents=True, exist_ok=True)
@@ -279,3 +324,21 @@ if __name__ == "__main__":
     plot(df)
     if old is not None:
         plot_shallow_calibration_compare(old, df)
+
+    shallow_mv = load_shallow_from_mv()
+    plot_shallow_constant_compare_window(
+        shallow_mv,
+        "2026-07-24",
+        "2026-07-30",
+        DATA_DIR / "vwc_tree1_shallow_constant_compare_2026-07-24_0730.png",
+    )
+    plot_shallow_constant_compare_window(
+        shallow_mv,
+        "2026-08-04",
+        "2026-08-13",
+        DATA_DIR / "vwc_tree1_shallow_constant_compare_2026-08-04_0813.png",
+    )
+    old_compare = DATA_DIR / "vwc_tree1_shallow_constant_fix_compare.png"
+    if old_compare.exists():
+        old_compare.unlink()
+        print(f"Removed {old_compare}")
