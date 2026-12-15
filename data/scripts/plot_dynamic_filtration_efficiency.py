@@ -22,19 +22,17 @@ C_MAX = 80.0  # concentration at which FE reaches its upper limit (mM)
 E_UPPER = 0.9999  # cap on FE in uptake()
 C_RANGE = (0.0, 100.0)
 
+# Subscripts via mathtext, but upright Times New Roman to match axis text.
 TICK_LABELS = {
-    "c_thresh": "Threshold\nconcentration",
-    "c_max": "Maximum FE\nconcentration",
-    "E0": "Baseline FE",
-    "E0_activation": "Pre-activation FE",
-    "E_upper": "Maximum FE",
+    "c_thresh": r"$\mathrm{c}_{\mathrm{thresh}}$",
+    "c_max": r"$\mathrm{c}_{\mathrm{max}}$",
+    "E0": r"$\mathrm{FE}_{\mathrm{baseline}}$",
+    "E0_activation": r"$\mathrm{FE}_{\mathrm{preactivation}}$",
+    "E_upper": r"$\mathrm{FE}_{\mathrm{max}}$",
 }
 
-# Alternate y-tick wording for the dashed curve's pre-threshold level.
-TICK_LABELS_V2 = {
-    **TICK_LABELS,
-    "E0_activation": "Baseline FE\n(Pre-activation FE)",
-}
+# Same tick names for the v2 output (kept for a stable filename).
+TICK_LABELS_V2 = dict(TICK_LABELS)
 
 # (class, line style, legend label, pre-threshold FE override or None)
 CURVES = [
@@ -71,6 +69,10 @@ def set_plot_style() -> None:
     plt.rcParams.update({
         "font.family": "serif",
         "font.serif": ["Times New Roman"],
+        "mathtext.fontset": "custom",
+        "mathtext.rm": "Times New Roman",
+        "mathtext.it": "Times New Roman:italic",
+        "mathtext.bf": "Times New Roman:bold",
         "font.size": 11,
         "axes.titlesize": 11,
         "axes.labelsize": 11,
