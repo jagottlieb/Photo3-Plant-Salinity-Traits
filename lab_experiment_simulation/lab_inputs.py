@@ -149,17 +149,19 @@ def _vwc_depths_for_side(lab: Dict[str, Any], side: str) -> List[str]:
 
 
 def initial_s(lab: Dict[str, Any], date: pd.Timestamp, porosity: float) -> List[float]:
-    """Relative soil moisture per compartment from the start-date mean VWC.
+    """Relative soil moisture per compartment from the start-date mean probe series.
 
-    Each side's VWC is the mean of the depths from ``_vwc_depths_for_side``,
-    averaged over ``date`` and divided by ``porosity``. When multiple depths
-    are requested, ``lab["vwc_require_all_depths"]`` (default true) keeps only
-    start-date hours where every depth is present (the overlap window), so the
-    mean is a true shallow+deep midpoint; set it false to average whatever
-    probes are online that day (skipna), matching the older deep-dominated
+    Probe calibrations used here report relative water content ``s`` directly, so
+    the day-mean is used as ``s_init`` without dividing by ``porosity``. (``porosity``
+    is kept for call-site compatibility; irrigation ``ds`` still uses pore volume.)
+    When multiple depths are requested, ``lab["vwc_require_all_depths"]`` (default
+    true) keeps only start-date hours where every depth is present (the overlap
+    window), so the mean is a true shallow+deep midpoint; set it false to average
+    whatever probes are online that day (skipna), matching the older deep-dominated
     12 Aug initials. With ``initial_before_pulses`` / ``initial_after_pulses``,
     the mean is clipped around the first same-day pulse (see ``initial_cutoff``).
     """
+    del porosity  # probe series is already s; N still used in pulse_schedule / water mass
     df = _read_csv(lab, "vwc_file", "datetime")
     before, after = initial_cutoff(lab, date)
     require_all = bool(lab.get("vwc_require_all_depths", True))
@@ -171,8 +173,9 @@ def initial_s(lab: Dict[str, Any], date: pd.Timestamp, porosity: float) -> List[
             mid = df[cols].dropna(how="any").mean(axis=1)
         else:
             mid = df[cols].mean(axis=1, skipna=True)
-        vwc = _day_mean(mid, date, f"{side} VWC", before=before, after=after)
-        s.append(vwc / porosity)
+        # Probe day-mean is already relative water content s (do not divide by N).
+        # s.append(vwc / porosity)
+        s.append(_day_mean(mid, date, f"{side} s", before=before, after=after))
     return s
 
 

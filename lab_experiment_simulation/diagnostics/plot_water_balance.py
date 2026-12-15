@@ -3,7 +3,7 @@
 Diagnostic plot of the plant water balance for a lab simulation batch.
 
 Stacked panels share the time axis (burn-in shaded):
-    1. Relative soil moisture s per compartment, with shallow and deep VWC / porosity
+    1. Relative soil moisture s per compartment, with shallow and deep probe s
     2. Water potentials: soil (psi_s), root base (psi_b), xylem (psi_x), leaf (psi_l)
     3. Soil-root conductance gsr per compartment (log scale)
     4. Water fluxes: transpiration, root water uptake and storage fluxes
@@ -78,15 +78,18 @@ def compartment(df: pd.DataFrame, variable: str, i: int) -> np.ndarray:
 
 
 def measured_s(lab: Dict[str, Any], porosity: float) -> pd.DataFrame:
-    """Measured relative soil moisture: each side's shallow and deep VWC probes divided by porosity.
+    """Measured relative soil moisture from probe series (already ``s``; no ``/ porosity``).
 
     Columns are ``{side}_shallow`` and ``{side}_deep``.
     """
+    del porosity  # probe series is already s
     df = pd.read_csv(REPO_ROOT / lab["vwc_file"], parse_dates=["datetime"]).set_index("datetime").sort_index()
     out = pd.DataFrame(index=df.index)
     for side in lab["sides"]:
         for depth in ("shallow", "deep"):
-            out[f"{side}_{depth}"] = df[f"tree{lab['tree']}_{side}_{depth}"] / porosity
+            # Probe series is already relative water content s (do not divide by N).
+            # out[f"{side}_{depth}"] = df[...] / porosity
+            out[f"{side}_{depth}"] = df[f"tree{lab['tree']}_{side}_{depth}"]
     return out
 
 

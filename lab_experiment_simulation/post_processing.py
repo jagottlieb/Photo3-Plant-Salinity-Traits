@@ -26,6 +26,7 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 from matplotlib.legend_handler import HandlerBase
 from matplotlib.patches import Rectangle
+from matplotlib.text import Text as MplText
 import numpy as np
 import pandas as pd
 import yaml
@@ -87,6 +88,7 @@ def _legend(ax: plt.Axes, common: Dict[str, Any],
     if extra_handles:
         handles = list(handles) + list(extra_handles)
         labels = list(labels) + list(extra_labels or [""] * len(extra_handles))
+        kwargs["labelspacing"] = 1.25  # room for the taller in-box pulse key
         kwargs["handler_map"] = {
             _PulseLegendHandle: _HandlerPulseLegend(),
             **(handler_map or {}),
@@ -102,20 +104,28 @@ class _PulseLegendHandle:
 
 
 class _HandlerPulseLegend(HandlerBase):
-    """Draw ``_PulseLegendHandle`` as a compact white/gray box (label text sits beside it).
+    """Draw ``_PulseLegendHandle`` as a white/gray box with its text inside (pulse-key style).
 
-    Keeping the box within the normal legend handle width so ``bbox_inches='tight'``
-    does not clip it; the descriptive string is the legend label, not text inside the box.
+    Multi-line labels (e.g. ``volume,\\nsalt mass added``) keep the box compact so
+    ``bbox_inches='tight'`` does not clip it. The legend entry itself has an empty label.
     """
 
     def create_artists(self, legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans):
-        box_w = max(width, 1.6 * height)
-        box_h = 1.35 * height
-        x0 = xdescent + 0.5 * (width - box_w)
-        y0 = ydescent + 0.5 * (height - box_h)
+        label = orig_handle.text
+        n_lines = max(label.count("\n") + 1, 1)
+        longest = max((len(line) for line in label.split("\n")), default=1)
+        fs = max(6.0, fontsize - 1)
+        box_w = max(width * 1.8, 0.55 * fs * longest)
+        box_h = height * (1.15 + 0.95 * n_lines)
+        x0, y0 = xdescent, ydescent - 0.35 * height
         rect = Rectangle((x0, y0), box_w, box_h, facecolor="white", edgecolor="0.45",
                          linewidth=0.9, transform=trans)
-        return [rect]
+        txt = MplText(
+            x0 + 0.5 * box_w, y0 + 0.5 * box_h, label,
+            fontsize=fs, ha="center", va="center", transform=trans, color="0.15",
+            linespacing=1.15, multialignment="center",
+        )
+        return [rect, txt]
 
 
 def _apply_date_axis(ax: plt.Axes, common: Dict[str, Any]) -> None:
@@ -252,16 +262,22 @@ def daily_model_soil_evaporation_mm(df: pd.DataFrame, i: int, texture: Any) -> p
 
 
 def measured_relative_water(lab: Dict[str, Any], porosity: float) -> pd.DataFrame:
-    """Measured relative water content: each side's shallow and deep VWC divided by porosity.
+    """Measured relative water content from the processed probe series.
 
-    Columns are ``{side}_shallow`` and ``{side}_deep``. This is the same ``s = theta / n``
-    the model stores. Deep probes are NaN from ``DEEP_PROBE_CRASH`` onward.
+    Probe calibrations report relative water content ``s`` directly, so values are
+    used as-is (no ``/ porosity``). ``porosity`` is kept for call-site compatibility.
+    Columns are ``{side}_shallow`` and ``{side}_deep``. Deep probes are NaN from
+    ``DEEP_PROBE_CRASH`` onward.
     """
+    del porosity  # probe series is already s
     df = pd.read_csv(REPO_ROOT / lab["vwc_file"], parse_dates=["datetime"]).set_index("datetime").sort_index()
     out = pd.DataFrame(index=df.index)
     for side in lab["sides"]:
-        out[f"{side}_shallow"] = df[f"tree{lab['tree']}_{side}_shallow"] / porosity
-        deep = df[f"tree{lab['tree']}_{side}_deep"] / porosity
+        # Probe series is already relative water content s (do not divide by N).
+        # out[f"{side}_shallow"] = df[...] / porosity
+        out[f"{side}_shallow"] = df[f"tree{lab['tree']}_{side}_shallow"]
+        # deep = df[...] / porosity
+        deep = df[f"tree{lab['tree']}_{side}_deep"]
         deep = deep.where(deep.index < DEEP_PROBE_CRASH)
         out[f"{side}_deep"] = deep
     return out
@@ -316,7 +332,7 @@ def _pulse_legend_kwargs(text: Optional[str]) -> Dict[str, Any]:
         return {}
     return {
         "extra_handles": [_PulseLegendHandle(text)],
-        "extra_labels": [text],
+        "extra_labels": [""],  # text is drawn inside the box by _HandlerPulseLegend
         "handler_map": {_PulseLegendHandle: _HandlerPulseLegend()},
     }
 
@@ -324,7 +340,7 @@ def _pulse_legend_kwargs(text: Optional[str]) -> Dict[str, Any]:
 def _pulse_legend_text(has_volume: bool, has_salt: bool) -> Optional[str]:
     """Legend label for pulse boxes on a panel, or None if that panel has no pulses."""
     if has_volume and has_salt:
-        return "volume, salt mass added"
+        return "volume,\nsalt mass added"
     if has_salt:
         return "salt mass added"
     if has_volume:
