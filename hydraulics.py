@@ -707,17 +707,20 @@ class HalophyteStemLeafStorageMultiComp(Hydro):
 		pi0_leaf=-1.5,
 		eta_leaf=5,
 		mcap_leaf=12,
-		leaf_uptake_frac=0.5,
+		leaf_uptake_frac=1.0,
 		gcut=None,
 		E=0.99,
 		F_CAP=0.5,
 		dynamic_E=False,
 		c_stem_max=None,
+		kr=1e-8,
 	):
 		Hydro.__init__(self, species, gcut=gcut)
 		self.E = E
 		self.F_CAP = F_CAP
 		self.dynamic_E = dynamic_E
+		# Root radial permeability (m/s): scalar or per-compartment sequence, used in gsr.
+		self.kr = kr
 		# c_stem_max uses the same concentration basis as c_stem: mol/m3 on a ground area basis.
 		self.c_stem_max = c_stem_max
 		# Stem storage parameters
@@ -752,15 +755,16 @@ class HalophyteStemLeafStorageMultiComp(Hydro):
 			self.c_leaf = c_leaf
 		# c_leaf is tracked as concentration in storage water, mol/m3 on a ground area basis.
 
-		# Salt masses
-		self.MW_stem = self.c_stem * self.vw_stem * self.la
-		self.MW_leaf = self.c_leaf * self.vw_leaf * self.la
+		# Salt masses (mol/m2 ground): vw is per m2 leaf, so scale by lai to match the c updates in update().
+		self.MW_stem = self.c_stem * self.vw_stem * self.lai
+		self.MW_leaf = self.c_leaf * self.vw_leaf * self.lai
 
 		self.dt = dt
 		self.Salt_Uptake = salt_uptake
 		self.psi_wf_mode = psi_wf_mode
-		# Fraction of salt uptake allocated to the leaf vs stem on a volume weighted-basis
-		self.leaf_uptake_frac = float(np.clip(leaf_uptake_frac*self.VWTLEAF/(self.VWTLEAF + self.VWTSTEM), 0.0, 1.0)) 
+		# Input leaf_uptake_frac is the partition coefficient C_l = delta c_leaf / delta c_stem (-);
+		# stored value is the resulting leaf share of salt uptake, C_l*VWTLEAF / (VWTSTEM + C_l*VWTLEAF).
+		self.leaf_uptake_frac = float(np.clip(leaf_uptake_frac*self.VWTLEAF/(self.VWTSTEM + leaf_uptake_frac*self.VWTLEAF), 0.0, 1.0))
 
 		# Cumulative uptake-tracked salt moles (mol m^-2 ground)
 		self.MW_uptake_stem = 0.0
@@ -821,6 +825,7 @@ class HalophyteStemLeafStorageMultiComp(Hydro):
 		)
 		self.psi_l = self.out.x[0]
 		self.tl = self.out.x[1]
+		self.gp = self.gpf(self.psi_l)
 		self.ev = self.evf(photo, atm.phi, atm.ta, self.psi_l, atm.qa, self.tl, photo.cm, self.lai, 1.)
 
 	def _psi_wf_bartlett(self, vw, VWT, pi_0, wft, wr, eta, mcap, psi_0=0):
@@ -926,15 +931,12 @@ class HalophyteStemLeafStorageMultiComp(Hydro):
 		"""Leaf storage flux on a ground area basis (um/s)."""
 		return (vw_leaf - self.vwf_leaf(vw_leaf, psi_l, dt)) * lai * 10.**6 / dt
 
-	def psi_x(self, ev, psi_l, gp, lai, gw_leaf=None, psi_w_leaf=None):
-		"""Xylem node water potential including leaf storage coupling (MPa)."""
-		# Requested updated form including leaf storage coupling.
+	def psi_x(self, ev, psi_l, gp, lai, qw_leaf=None):
+		"""Xylem node water potential from leaf node closure, qxl + qw_leaf = E (MPa)."""
 		gp_safe = max(gp, 1e-10)
-		if gw_leaf is None:
-			gw_leaf = self.gwf_leaf(self.psi_wf_leaf(self.vw_leaf))
-		if psi_w_leaf is None:
-			psi_w_leaf = self.psi_wf_leaf(self.vw_leaf)
-		return ev * (1 - self.F_CAP) / (lai * gp_safe) + psi_l - gw_leaf * (psi_w_leaf - psi_l)
+		if qw_leaf is None:
+			qw_leaf = self.qwf_leaf(self.vw_leaf, psi_l, lai, self.dt)
+		return psi_l + (1 - self.F_CAP) * (ev - qw_leaf) / (lai * gp_safe)
 
 	def a(self, soil, s_arr, zr, psi_s_arr, B, root_frac_arr):
 		"""Aggregate soil-driven term for basal node solve (um/s)."""
@@ -946,9 +948,9 @@ class HalophyteStemLeafStorageMultiComp(Hydro):
 		gsr_vals = self.gsr(soil, s_arr, zr, B, root_frac_arr)
 		return np.sum(gsr_vals)
 
-	def psi_b(self, soil, s_arr, zr, psi_l, psi_s_arr, B, root_frac_arr, gp, lai, ev, gw_leaf, psi_w_leaf):
+	def psi_b(self, soil, s_arr, zr, psi_l, psi_s_arr, B, root_frac_arr, gp, lai, ev, qw_leaf):
 		"""Root-base interface potential enforcing flux closure (MPa)."""
-		psi_x_val = self.psi_x(ev, psi_l, gp, lai, gw_leaf=gw_leaf, psi_w_leaf=psi_w_leaf)
+		psi_x_val = self.psi_x(ev, psi_l, gp, lai, qw_leaf=qw_leaf)
 		a_val = self.a(soil, s_arr, zr, psi_s_arr, B, root_frac_arr)
 		d_val = self.d(soil, s_arr, zr, B, root_frac_arr)
 		gp_term = gp * lai / self.F_CAP
@@ -972,11 +974,21 @@ class HalophyteStemLeafStorageMultiComp(Hydro):
 		return gp * lai / (1 - self.F_CAP) * (psi_x - psi_l)
 
 	def gsr(self, soil, s_arr, zr, B, root_frac_arr):
-		"""Soil-root conductance by compartment (um/(s-MPa))."""
+		"""Soil-root conductance by compartment (um/(s-MPa)).
+
+		``self.kr`` may be a scalar (same permeability in every compartment) or a
+		sequence with one value per compartment.
+		"""
 		rr = 0.2 * 10 ** -3
-		kr = 10 ** -8
+		kr_arr = np.atleast_1d(np.asarray(self.kr, dtype=float))
+		if kr_arr.size == 1:
+			kr_arr = np.full(len(s_arr), float(kr_arr[0]))
+		elif kr_arr.size != len(s_arr):
+			raise ValueError(
+				f"kr length ({kr_arr.size}) must match compartment count ({len(s_arr)})"
+			)
 		gsr_list = []
-		for s, root_frac in zip(s_arr, root_frac_arr):
+		for s, root_frac, kr in zip(s_arr, root_frac_arr, kr_arr):
 			B_val = B * root_frac
 			Ar = 2 * float(pi) * rr * B_val
 			l = 0.53 / (float(pi) * B_val) ** 0.5
@@ -1030,6 +1042,8 @@ class HalophyteStemLeafStorageMultiComp(Hydro):
 
 	def fBal(self, params, soil, photo, phi, ta, qa, c1, s_arr, lai, gp, ared, zr, root_frac_arr, B, cs_arr, dt):
 		psi_l, tl = params
+		# gp must match the psi_l being solved for, or the reported fluxes in update() do not close.
+		gp = self.gpf(psi_l)
 		evf_val = self.evf(photo, phi, ta, psi_l, qa, tl, c1, lai, ared)
 
 		psi_s_arr = soil.psi_s(soil.s, soil.cs)
@@ -1040,13 +1054,12 @@ class HalophyteStemLeafStorageMultiComp(Hydro):
 		psi_w_osm_leaf, psi_w_turgor_leaf = self.psi_components_leaf(self.vw_leaf)
 		gw_leaf = self.gwf_leaf(psi_w_leaf)
 
-		psi_x_val = self.psi_x(evf_val, psi_l, gp, lai, gw_leaf=gw_leaf, psi_w_leaf=psi_w_leaf)
-		psi_b_val = self.psi_b(soil, soil.s, self.zr, psi_l, psi_s_arr, B, root_frac_arr, gp, lai, evf_val, gw_leaf, psi_w_leaf)
-		qbx_val = self.qbx(gp, psi_x_val, psi_b_val, lai)
-
 		# Stem and leaf storage fluxes from vwf-style storage updates.
-		qwf_stem = self.qwf_stem(self.vw_stem, evf_val, gp, psi_l, lai, dt, psi_x=psi_x_val)
 		qwf_leaf = self.qwf_leaf(self.vw_leaf, psi_l, lai, dt)
+		psi_x_val = self.psi_x(evf_val, psi_l, gp, lai, qw_leaf=qwf_leaf)
+		psi_b_val = self.psi_b(soil, soil.s, self.zr, psi_l, psi_s_arr, B, root_frac_arr, gp, lai, evf_val, qwf_leaf)
+		qbx_val = self.qbx(gp, psi_x_val, psi_b_val, lai)
+		qwf_stem = self.qwf_stem(self.vw_stem, evf_val, gp, psi_l, lai, dt, psi_x=psi_x_val)
 
 		energy_balance = (
 			phi * lai
@@ -1082,14 +1095,14 @@ class HalophyteStemLeafStorageMultiComp(Hydro):
 		gw_leaf = self.gwf_leaf(psi_w_leaf)
 
 		psi_s_arr = soil.psi_s(soil.s, soil.cs)
-		psi_x_val = self.psi_x(self.ev, self.psi_l, self.gp, self.lai, gw_leaf=gw_leaf, psi_w_leaf=psi_w_leaf)
-		psi_b_val = self.psi_b(soil, soil.s, self.zr, self.psi_l, psi_s_arr, B, root_frac_arr, self.gp, self.lai, self.ev, gw_leaf, psi_w_leaf)
+		self.qw_leaf = self.qwf_leaf(self.vw_leaf, self.psi_l, self.lai, dt)
+		psi_x_val = self.psi_x(self.ev, self.psi_l, self.gp, self.lai, qw_leaf=self.qw_leaf)
+		psi_b_val = self.psi_b(soil, soil.s, self.zr, self.psi_l, psi_s_arr, B, root_frac_arr, self.gp, self.lai, self.ev, self.qw_leaf)
 		self.qs = self.qsf(soil, soil.s, self.zr, psi_s_arr, psi_b_val, B, root_frac_arr)
 		self.qbxf = self.qbx(self.gp, psi_x_val, psi_b_val, self.lai)
 		self.qxlf = self.qxl(self.gp, psi_x_val, self.psi_l, self.lai)
 
 		self.qw_stem = self.qwf_stem(self.vw_stem, self.ev, self.gp, self.psi_l, self.lai, dt, psi_x=psi_x_val)
-		self.qw_leaf = self.qwf_leaf(self.vw_leaf, self.psi_l, self.lai, dt)
 
 		# Storage state updates
 		self.vw_stem = min(max(self.vwf_stem(self.vw_stem, self.ev, self.gp, self.psi_l, self.lai, dt, psi_x=psi_x_val), 1e-12), self.VWTSTEM)
