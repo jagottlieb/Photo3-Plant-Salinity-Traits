@@ -27,8 +27,8 @@ lab:
   ground_area_cm2: 210                # soil area per side (Bucket Info tab)
   root_area_cm2: {left: 2.65, right: 1.57}   # measured root cross-section (cm2); sap flux comparison
   vwc_file: data/soil_data/vwc_data/vwc_processed.csv
-  vwc_depths: [shallow, deep]         # initial s: shallow+deep (see vwc_require_all_depths)
-  vwc_require_all_depths: false       # skipna midpoints; matches 20261105_2236 (~0.334 / 0.172)
+  vwc_depths: [shallow, deep]         # initial s: shallow+deep midpoint on start-date overlap hours
+  vwc_require_all_depths: true        # only hours where both probes are present
   conductivity_file: data/soil_data/matric_potential_conductivity/matric_conductivity_processed.csv
   conductivity_cols: {left: cond_pw_2_mM, right: cond_pw_3_mM}   # pore-water EC, mM
   irrigation_file: data/tree_and_watering_data/split_tree_water_salt_inputs.csv   # volumes in L, salt in mol

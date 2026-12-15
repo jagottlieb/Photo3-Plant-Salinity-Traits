@@ -1,5 +1,5 @@
 # Diagnostic - drydown with asymmetric root radial permeability kr.
-# Left (baseline) keeps the official 2.0e-10 m/s; right (drydown) is 70% (1.4e-10; 30% reduction).
+# Left keeps the current drydown baseline 1.6e-10 m/s; right is 70% of that (1.12e-10; 30% reduction).
 # Only sap_flux_vs_uptake is enabled for post-processing.
 #
 # From the repo root:
@@ -61,7 +61,7 @@ params:
   # Roots
   root_frac: [0.5, 0.5]   # root fraction per compartment (-)
   B_param: 10000          # root length density parameter
-  kr: [2.0e-10, 1.4e-10]  # left official; right 70% of official (30% reduction)
+  kr: [1.6e-10, 1.12e-10]  # left = current baseline; right 70% of baseline (30% reduction)
   F_CAP: 0.5              # relative position of the stem storage node along the hydraulic path (-)
 
   # Soil water losses besides root uptake

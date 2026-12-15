@@ -98,28 +98,28 @@ plots:
   sap_flux_vs_uptake:
     enabled: true
     title: null
-    panel_titles: ["Left side", "Right side"]
+    panel_titles: ["Left side (Salt treated)", "Right side (Baseline)"]
     ylabel: "Flux ($\\mu$m s$^{-1}$)"
     ylim: null
 
   daily_uptake_vs_sap_flux:
     enabled: true
     title: null
-    panel_titles: ["Left side", "Right side"]
+    panel_titles: ["Left side (Salt treated)", "Right side (Baseline)"]
     ylabel: "Daily total (mm)"
     ylim: [-1, 3]
 
   relative_water_content:
     enabled: true
     title: null
-    panel_titles: ["Left side", "Right side"]
+    panel_titles: ["Left side (Salt treated)", "Right side (Baseline)"]
     ylabel: "Relative water content $s$ (-)"
     ylim: null
 
   soil_salt:
     enabled: true
     title: null
-    panel_titles: ["Left side", "Right side"]
+    panel_titles: ["Left side (Salt treated)", "Right side (Baseline)"]
     ylabel: "Salt concentration (mM)"
     ylim: [[0, 35], null]           # left panel capped; right panel stays automatic
 

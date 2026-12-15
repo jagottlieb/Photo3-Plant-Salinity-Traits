@@ -64,7 +64,7 @@ params:
   # Roots
   root_frac: [0.5, 0.5]   # root fraction per compartment (-)
   B_param: 10000          # root length density parameter
-  kr: 2.0e-10             # root radial permeability (m/s); 1/50 of 1e-8 from lab calibration
+  kr: 1.6e-10             # root radial permeability (m/s); 80% of prior 2.0e-10 baseline
   F_CAP: 0.5              # relative position of the stem storage node along the hydraulic path (-)
 
   # Soil water losses besides root uptake
